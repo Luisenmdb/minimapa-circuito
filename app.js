@@ -12,16 +12,21 @@ function box(P){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const[x,y]of P){a=Math.min(a,x
 function outline(c,P,x,y,w,h,col,lw,closed=true){const[a,b,e,d]=box(P),k=Math.min(w/((e-a)||1),h/((d-b)||1)),f=q=>[x+w/2+(q[0]-(a+e)/2)*k,y+h/2-(q[1]-(b+d)/2)*k];
   c.beginPath();P.forEach((q,i)=>{const r=f(q);i?c.lineTo(...r):c.moveTo(...r)});if(closed)c.closePath();c.strokeStyle=col;c.lineWidth=lw;c.lineJoin='round';c.stroke();return f}
 
+// Sentido elegido, y clave de la mejor vuelta: cada sentido lleva la suya
+const revOf=t=>!!(t.both&&get('dir:'+t.id,false)),bkey=(t,rev)=>'best:'+t.id+(rev?'-r':'');
 // ---------- Inicio ----------
 function list(){
   const ul=$('list');ul.textContent='';
   let T=[...mine,...TRACKS];if(dists)T=T.slice().sort((a,b)=>dists(a)-dists(b));
-  for(const t of T){const m=E.build(t),li=document.createElement('li'),cv=document.createElement('canvas'),h=document.createElement('h3'),p=document.createElement('p'),ac=document.createElement('div');
+  for(const t of T){const m=E.build(t,revOf(t)),li=document.createElement('li'),cv=document.createElement('canvas'),h=document.createElement('h3'),p=document.createElement('p'),ac=document.createElement('div');
     h.textContent=t.name;p.textContent=[t.place,(m.L/1000).toFixed(2).replace('.',',')+' km',(t.turns?t.turns[t.turns.length-1][0].split('-').pop():m.corners.length)+' curvas',dists?Math.round(dists(t)/1000)+' km de ti':''].filter(Boolean).join(' · ');
     ac.className='acts';const b=(x,cl,f)=>{const e=document.createElement('button');e.textContent=x;e.className=cl;e.setAttribute('aria-label',x+' '+t.name);e.onclick=f;ac.append(e)};
     b('Rodar','go',()=>start(t,false));b('Simular','',()=>start(t,true));
     if(t.rec)b('Borrar','',()=>{if(confirm('¿Borrar «'+t.name+'»?')){mine=mine.filter(q=>q.id!==t.id);set('mine',mine);list()}});
-    li.append(cv,h,p,ac);ul.append(li);const[c,w,H]=fit(cv);outline(c,m.P,4,4,w-8,H-8,'#fff',2.5)}
+    li.append(cv,h,p,ac);
+    if(t.both){const g=document.createElement('div');g.className='dirs';g.setAttribute('role','group');g.setAttribute('aria-label','Sentido en '+t.name);
+      for(const r of[false,true]){const e=document.createElement('button'),n=E.build(t,r).dir;e.textContent=n[0].toUpperCase()+n.slice(1);e.setAttribute('aria-pressed',String(revOf(t)===r));e.onclick=()=>{set('dir:'+t.id,r);const y=scrollY;list();scrollTo(0,y)};g.append(e)}
+      li.append(g)}ul.append(li);const[c,w,H]=fit(cv);outline(c,m.P,4,4,w-8,H-8,'#fff',2.5)}
 }
 const GEO={enableHighAccuracy:true,maximumAge:0,timeout:15000};
 const gerr=e=>e.code===1?'Sin permiso de ubicación. Actívalo en Ajustes › Privacidad › Localización.':'Sin señal GPS';
@@ -38,23 +43,26 @@ function clean(p){const c=p.coords,n=Date.now(),age=n-p.timestamp; // timestamp 
   return{t:age>=0&&age<2500?p.timestamp:n-200,lat:c.latitude,lon:c.longitude,acc:c.accuracy,speed:c.speed!=null&&c.speed>=0?c.speed:null,heading:c.heading!=null&&!isNaN(c.heading)&&c.heading>=0?c.heading*E.rad:null}}
 
 // ---------- En pista ----------
+let dirSeen,dirT; // aviso breve del sentido
 let full=false,ses,lapV,lastOn; // tanda en curso, máxima de la vuelta y último momento en pista
 let tk,sim,watch,timer,raf,view,said,gpsErr,acc;
 function start(t,simulate){
   active=true;wake();$('home').hidden=true;$('ride').hidden=false;view=null;said=null;gpsErr='';acc=0;
-  ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,false,simulate?null:get('best:'+t.id,null));sim=A.sim=null;
-  if(simulate){sim=A.sim=new E.Sim(t);let last=Date.now(),nf=0;
+  ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,revOf(t),simulate?null:get(bkey(t,revOf(t)),null));dirSeen=null;dirT=0;sim=A.sim=null;
+  if(simulate){sim=A.sim=new E.Sim(t,revOf(t));let last=Date.now(),nf=0;
     timer=setInterval(()=>{const n=Date.now();sim.step(Math.min(1,(n-last)/1000));last=n;if(n>=nf){nf=n+1000;tk.update(sim.fix(n))}},20)}
   else{say('Buscando GPS');watch=navigator.geolocation?navigator.geolocation.watchPosition(p=>{gpsErr='';const f=clean(p);acc=f.acc;if(f.acc<60)A.onFix(f)},e=>gpsErr=gerr(e),GEO):null;if(watch==null)gpsErr='Este navegador no da ubicación'}
   cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
 // Cada GPS real pasa por aquí. La tanda se guarda vuelta a vuelta, por si la app se cierra de golpe
-A.onFix=f=>{const n=tk.laps;tk.update(f);if(!tk.on)return;
+A.onFix=f=>{const n=tk.laps,r=tk.m.rev;tk.update(f);
+  if(tk.m.rev!==r){tk.best=get(bkey(tk.track,tk.m.rev),null);tk.last=null;lapV=0} // ha detectado el otro sentido
+  if(!tk.on)return;
   if(ses&&f.t-lastOn>3e5)ses=null; // más de 5 min fuera de pista: tanda nueva
   lastOn=f.t;lapV=Math.max(lapV,tk.fix.v*3.6);
-  if(tk.laps>n){if(!ses){ses={id:'s'+Math.round(f.t-tk.last)+'-'+Math.random().toString(36).slice(2,7),start:Math.round(f.t-tk.last),track:tk.track.id,name:tk.track.name,laps:[]};hist.push(ses)}
+  if(tk.laps>n){if(!ses||ses.rev!==tk.m.rev){ses={id:'s'+Math.round(f.t-tk.last)+'-'+Math.random().toString(36).slice(2,7),start:Math.round(f.t-tk.last),track:tk.track.id,name:tk.track.name,rev:tk.m.rev,laps:[]};if(tk.track.both)ses.dir=tk.m.dir;hist.push(ses)}
     ses.laps.push({t:Math.round(tk.last),v:Math.round(lapV)});lapV=0;if(!save('hist',hist))full=true;
-    if(tk.newBest){tk.newBest=false;set('best:'+tk.track.id,tk.best)}}
+    if(tk.newBest){tk.newBest=false;set(bkey(tk.track,tk.m.rev),tk.best)}}
   else if(!tk.lapT)lapV=0};
 function stop(){active=false;clearInterval(timer);if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;cancelAnimationFrame(raf);if(lock)lock.release().catch(()=>{});lock=null;$('ride').hidden=true;$('home').hidden=false;list()}
 let hold;const ex=$('exit');
@@ -76,9 +84,9 @@ const txt=(i,v)=>{const e=$(i);if(e.textContent!==v)e.textContent=v};
 function frame(){
   raf=requestAnimationFrame(frame);
   const now=Date.now(),st=tk.state(now),m=tk.m;
-  const w=(full&&'Memoria llena: descarga tus datos')||gpsErr||(!st?'Buscando GPS…':st.lost?'GPS perdido':!st.on?'Fuera del trazado':acc>25?'GPS poco preciso':'');
+  if(tk.track.both&&st&&st.on&&dirSeen!==m.rev){dirSeen=m.rev;dirT=now+4000}
+  const w=(full&&'Memoria llena: descarga tus datos')||gpsErr||(!st?'Buscando GPS…':st.lost?'GPS perdido':!st.on?'Fuera del trazado':acc>25?'GPS poco preciso':now<dirT?'Sentido '+m.dir:'');
   $('warn').hidden=!w;txt('warn',w);
-  if(tk.newBest){tk.newBest=false;if(!sim)set('best:'+tk.track.id,tk.best)}
   const live=st&&st.on&&!st.lost;
   txt('spd',st&&!st.lost?String(Math.round(st.v*3.6)):'–');txt('lap',live?fmt(st.lap):'–');txt('lst',fmt(tk.last));txt('bst',fmt(tk.best));
   const nx=live?E.next(m,st.s,3):[];
@@ -158,7 +166,7 @@ function history(){
   if(!hist.length){const p=document.createElement('p');p.textContent='Aún no hay tandas. Se guardan solas al completar tu primera vuelta con «Rodar»; las simulaciones no cuentan.';el.append(p);return}
   for(const s of hist.slice().sort((a,b)=>b.start-a.start)){
     const b=Math.min(...s.laps.map(l=>l.t)),d=document.createElement('details'),u=document.createElement('summary'),i=document.createElement('span'),t=document.createElement('table');
-    u.textContent=s.name;i.textContent=day(s.start,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' · '+s.laps.length+(s.laps.length===1?' vuelta':' vueltas')+' · mejor '+fmt(b)+' · máx. '+Math.max(...s.laps.map(l=>l.v))+' km/h';u.append(i);
+    u.textContent=s.name+(s.dir?' · '+s.dir:'');i.textContent=day(s.start,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' · '+s.laps.length+(s.laps.length===1?' vuelta':' vueltas')+' · mejor '+fmt(b)+' · máx. '+Math.max(...s.laps.map(l=>l.v))+' km/h';u.append(i);
     const row=(c,tag,cl)=>{const r=document.createElement('tr');if(cl)r.className=cl;for(const x of c){const e=document.createElement(tag);e.textContent=x;r.append(e)}t.append(r)};
     row(['Vuelta','Tiempo','Dif.','Máx. km/h'],'th');s.laps.forEach((l,n)=>row([n+1,fmt(l.t),l.t===b?'mejor':'+'+((l.t-b)/1000).toFixed(1),l.v],'td',l.t===b?'best':''));
     d.append(u,t);el.append(d)}
@@ -172,7 +180,7 @@ A.merge=d=>{
   if(d.version!==1)throw Error('El archivo es de una versión más nueva. Actualiza la app.');
   const bad=()=>{throw Error('El archivo está dañado. No se ha cambiado nada.')};
   if(!Array.isArray(d.sessions)||!Array.isArray(d.tracks)||!d.best||typeof d.best!=='object')bad();
-  const S=d.sessions.map(s=>{if(!s||!okId(s.id)||!okId(s.track)||!okName(s.name)||!ok(s.start,0,4e12)||!Array.isArray(s.laps)||!s.laps.length||!s.laps.every(l=>l&&ok(l.t,1,36e5)&&ok(l.v,0,500)))bad();return{id:s.id,start:s.start,track:s.track,name:s.name,laps:s.laps.map(l=>({t:l.t,v:l.v}))}});
+  const S=d.sessions.map(s=>{if(!s||!okId(s.id)||!okId(s.track)||!okName(s.name)||!ok(s.start,0,4e12)||!Array.isArray(s.laps)||!s.laps.length||!s.laps.every(l=>l&&ok(l.t,1,36e5)&&ok(l.v,0,500))||![undefined,true,false].includes(s.rev)||![undefined,'horario','antihorario'].includes(s.dir))bad();return{id:s.id,start:s.start,track:s.track,name:s.name,...(s.rev===undefined?{}:{rev:s.rev}),...(s.dir?{dir:s.dir}:{}),laps:s.laps.map(l=>({t:l.t,v:l.v}))}});
   const T=d.tracks.map(t=>{if(!t||!okId(t.id)||!okName(t.name)||!Array.isArray(t.pts)||t.pts.length<8||t.pts.length>2e4||!t.pts.every(p=>Array.isArray(p)&&ok(p[0],-90,90)&&ok(p[1],-180,180)))bad();return{id:t.id,name:t.name,place:'Grabado por ti',rec:1,pts:t.pts.map(p=>[p[0],p[1]])}});
   const B=Object.entries(d.best);if(!B.every(([k,v])=>okId(k)&&ok(v,1,36e5)))bad();
   const h=new Map(hist.map(s=>[s.id,s]));let ns=0,nt=0;

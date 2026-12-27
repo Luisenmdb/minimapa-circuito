@@ -37,7 +37,8 @@ function build(track,rev){
   const P=r.pts,N=P.length,ds=r.ds;
   const th=P.map((_,i)=>{const a=P[(i-1+N)%N],b=P[(i+1)%N];return Math.atan2(b[0]-a[0],b[1]-a[1])}); // desde el norte, horario
   const k=gauss(th.map((_,i)=>wrap(th[(i+1)%N]-th[(i-1+N)%N])/(2*ds)),2); // >0 = derecha
-  const m={id:track.id,o,cs,P,N,ds,L:r.L,th,k,rev:!!rev};
+  let ar=0;P.forEach((a,i)=>{const b=P[(i+1)%N];ar+=a[0]*b[1]-b[0]*a[1]});
+  const m={dir:ar<0?'horario':'antihorario',id:track.id,o,cs,P,N,ds,L:r.L,th,k,rev:!!rev};
   // Con numeración publicada se usan esos tramos; si no, se detectan solas
   m.corners=track.turns?track.turns.map(([n,a,b])=>{if(rev)[a,b]=[r.L-b,r.L-a];return stat(m,{a:Math.round(a/ds),b:Math.round(b/ds)},n)}).sort((a,b)=>a.apex-b.apex):corners(m);
   return m;
