@@ -1,5 +1,5 @@
 // Primero red (para recibir mejoras); sin cobertura, copia guardada.
-const C='minimapa-v1',F=['./','index.html','style.css','tracks.js','engine.js','app.js','manifest.webmanifest','icon-180.png','icon-512.png'];
+const C='minimapa-v2',F=['./','index.html','style.css?v=2','tracks.js?v=2','engine.js?v=2','app.js?v=2','manifest.webmanifest','icon-180.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('minimapa-')&&x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;

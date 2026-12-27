@@ -4,10 +4,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Minimapa">
 <meta name="theme-color" content="#0b0d10"><title>Minimapa de circuito</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css"></head><body>
+<link rel="stylesheet" href="style.css?v=2"></head><body>
 <main id="home">
   <header><h1>Minimapa</h1><p id="msg">Elige circuito.</p></header>
   <div class="opts"><label><input type="checkbox" id="voice"> Avisos por voz</label><button id="near">Ordenar por cercanía</button></div>
+  <button id="hist" class="wide">Historial y datos</button>
   <ul id="list"></ul>
   <button id="rec" class="wide">Grabar un circuito nuevo</button>
   <p class="note">Mapa orientativo: el GPS del móvil falla varios metros y no indica trazada ni frenada. En pista mandan las banderas y tus ojos. Pregunta al circuito si permite llevar el móvil en la moto.</p>
@@ -19,6 +20,13 @@
   <div id="mapbox"><canvas id="map"></canvas><div id="warn" hidden></div><button id="exit">Mantén para salir</button></div>
   <div id="stats"><div><b id="spd">0</b><i>km/h</i></div><div><b id="lap">–</b><i>vuelta</i></div><div><b id="lst">–</b><i>última</i></div><div><b id="bst">–</b><i>mejor</i></div></div>
 </section>
+<section id="hview" class="page" hidden>
+  <header><button id="hback">Volver</button><h1>Historial</h1><p id="hmsg" role="status"></p></header>
+  <div class="two"><button id="exp" class="go">Descargar datos</button><button id="imp">Importar datos</button></div>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <p class="note">El archivo lleva tus tandas, mejores vueltas y circuitos grabados. Importar suma lo que falte: no borra nada ni repite tandas.</p>
+  <div id="sess"></div>
+</section>
 <section id="recv" hidden><h2>Grabando trazado</h2><p id="rinfo">Buscando GPS…</p><canvas id="rmap"></canvas>
   <p class="note">Da una vuelta completa a ritmo tranquilo. Al volver al punto de inicio se guarda sola.</p><button id="rstop" class="wide">Cancelar</button></section>
-<script src="tracks.js"></script><script src="engine.js"></script><script src="app.js"></script></body></html>
+<script src="tracks.js?v=2"></script><script src="engine.js?v=2"></script><script src="app.js?v=2"></script></body></html>

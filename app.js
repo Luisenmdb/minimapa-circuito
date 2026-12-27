@@ -2,8 +2,9 @@
 const $=i=>document.getElementById(i),A=window.APP={};
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const COL={1:'#ff4b3e',2:'#ff7a2f',3:'#ffb020',4:'#f4e04d',5:'#8fe36b',6:'#4fd3c4'};
-let mine=get('mine',[]),dists=null;
-const fmt=ms=>{if(ms==null)return'–';const s=ms/1000,m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')};
+let mine=get('mine',[]),hist=get('hist',[]),dists=null;
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+const fmt=ms=>{if(ms==null)return'–';const s=Math.round(ms/100)/10,m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')};
 function fit(cv){const d=Math.min(2,devicePixelRatio||1),w=cv.clientWidth,h=cv.clientHeight;
   if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
   const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);return[c,w,h]}
@@ -37,15 +38,24 @@ function clean(p){const c=p.coords,n=Date.now(),age=n-p.timestamp; // timestamp 
   return{t:age>=0&&age<2500?p.timestamp:n-200,lat:c.latitude,lon:c.longitude,acc:c.accuracy,speed:c.speed!=null&&c.speed>=0?c.speed:null,heading:c.heading!=null&&!isNaN(c.heading)&&c.heading>=0?c.heading*E.rad:null}}
 
 // ---------- En pista ----------
+let full=false,ses,lapV,lastOn; // tanda en curso, máxima de la vuelta y último momento en pista
 let tk,sim,watch,timer,raf,view,said,gpsErr,acc;
 function start(t,simulate){
   active=true;wake();$('home').hidden=true;$('ride').hidden=false;view=null;said=null;gpsErr='';acc=0;
-  tk=A.tk=new E.Tracker(t,false,simulate?null:get('best:'+t.id,null));sim=A.sim=null;
+  ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,false,simulate?null:get('best:'+t.id,null));sim=A.sim=null;
   if(simulate){sim=A.sim=new E.Sim(t);let last=Date.now(),nf=0;
     timer=setInterval(()=>{const n=Date.now();sim.step(Math.min(1,(n-last)/1000));last=n;if(n>=nf){nf=n+1000;tk.update(sim.fix(n))}},20)}
-  else{say('Buscando GPS');watch=navigator.geolocation?navigator.geolocation.watchPosition(p=>{gpsErr='';const f=clean(p);acc=f.acc;if(f.acc<60)tk.update(f)},e=>gpsErr=gerr(e),GEO):null;if(watch==null)gpsErr='Este navegador no da ubicación'}
+  else{say('Buscando GPS');watch=navigator.geolocation?navigator.geolocation.watchPosition(p=>{gpsErr='';const f=clean(p);acc=f.acc;if(f.acc<60)A.onFix(f)},e=>gpsErr=gerr(e),GEO):null;if(watch==null)gpsErr='Este navegador no da ubicación'}
   cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
+// Cada GPS real pasa por aquí. La tanda se guarda vuelta a vuelta, por si la app se cierra de golpe
+A.onFix=f=>{const n=tk.laps;tk.update(f);if(!tk.on)return;
+  if(ses&&f.t-lastOn>3e5)ses=null; // más de 5 min fuera de pista: tanda nueva
+  lastOn=f.t;lapV=Math.max(lapV,tk.fix.v*3.6);
+  if(tk.laps>n){if(!ses){ses={id:'s'+Math.round(f.t-tk.last)+'-'+Math.random().toString(36).slice(2,7),start:Math.round(f.t-tk.last),track:tk.track.id,name:tk.track.name,laps:[]};hist.push(ses)}
+    ses.laps.push({t:Math.round(tk.last),v:Math.round(lapV)});lapV=0;if(!save('hist',hist))full=true;
+    if(tk.newBest){tk.newBest=false;set('best:'+tk.track.id,tk.best)}}
+  else if(!tk.lapT)lapV=0};
 function stop(){active=false;clearInterval(timer);if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;cancelAnimationFrame(raf);if(lock)lock.release().catch(()=>{});lock=null;$('ride').hidden=true;$('home').hidden=false;list()}
 let hold;const ex=$('exit');
 ex.addEventListener('pointerdown',()=>{ex.textContent='Suelta para seguir…';hold=setTimeout(stop,800)});
@@ -66,7 +76,7 @@ const txt=(i,v)=>{const e=$(i);if(e.textContent!==v)e.textContent=v};
 function frame(){
   raf=requestAnimationFrame(frame);
   const now=Date.now(),st=tk.state(now),m=tk.m;
-  const w=gpsErr||(!st?'Buscando GPS…':st.lost?'GPS perdido':!st.on?'Fuera del trazado':acc>25?'GPS poco preciso':'');
+  const w=(full&&'Memoria llena: descarga tus datos')||gpsErr||(!st?'Buscando GPS…':st.lost?'GPS perdido':!st.on?'Fuera del trazado':acc>25?'GPS poco preciso':'');
   $('warn').hidden=!w;txt('warn',w);
   if(tk.newBest){tk.newBest=false;if(!sim)set('best:'+tk.track.id,tk.best)}
   const live=st&&st.on&&!st.lost;
@@ -141,6 +151,51 @@ $('rec').onclick=()=>{A.recBegin();active=true;wake();$('home').hidden=true;$('r
   },e=>$('rinfo').textContent=gerr(e),GEO)};
 function endRec(){active=false;navigator.geolocation.clearWatch(rw);if(lock)lock.release().catch(()=>{});$('recv').hidden=true;$('home').hidden=false}
 $('rstop').onclick=()=>{endRec();list()};
+// ---------- Historial, descarga e importación ----------
+const day=(t,o)=>new Date(t).toLocaleString('es-ES',o);
+function history(){
+  const el=$('sess');el.textContent='';
+  if(!hist.length){const p=document.createElement('p');p.textContent='Aún no hay tandas. Se guardan solas al completar tu primera vuelta con «Rodar»; las simulaciones no cuentan.';el.append(p);return}
+  for(const s of hist.slice().sort((a,b)=>b.start-a.start)){
+    const b=Math.min(...s.laps.map(l=>l.t)),d=document.createElement('details'),u=document.createElement('summary'),i=document.createElement('span'),t=document.createElement('table');
+    u.textContent=s.name;i.textContent=day(s.start,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' · '+s.laps.length+(s.laps.length===1?' vuelta':' vueltas')+' · mejor '+fmt(b)+' · máx. '+Math.max(...s.laps.map(l=>l.v))+' km/h';u.append(i);
+    const row=(c,tag,cl)=>{const r=document.createElement('tr');if(cl)r.className=cl;for(const x of c){const e=document.createElement(tag);e.textContent=x;r.append(e)}t.append(r)};
+    row(['Vuelta','Tiempo','Dif.','Máx. km/h'],'th');s.laps.forEach((l,n)=>row([n+1,fmt(l.t),l.t===b?'mejor':'+'+((l.t-b)/1000).toFixed(1),l.v],'td',l.t===b?'best':''));
+    d.append(u,t);el.append(d)}
+}
+const bests=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('best:')){const v=get(k,null);if(v>0)o[k.slice(5)]=v}}return o};
+A.dump=()=>({app:'minimapa',version:1,exported:new Date().toISOString(),sessions:hist,best:bests(),tracks:mine});
+const ok=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b,okId=v=>typeof v==='string'&&/^[\w-]{1,40}$/.test(v),okName=v=>typeof v==='string'&&v.length>0&&v.length<=80;
+// Comprueba todo el archivo antes de tocar nada; si algo no cuadra, lanza un error
+A.merge=d=>{
+  if(!d||d.app!=='minimapa')throw Error('Ese archivo no es de Minimapa.');
+  if(d.version!==1)throw Error('El archivo es de una versión más nueva. Actualiza la app.');
+  const bad=()=>{throw Error('El archivo está dañado. No se ha cambiado nada.')};
+  if(!Array.isArray(d.sessions)||!Array.isArray(d.tracks)||!d.best||typeof d.best!=='object')bad();
+  const S=d.sessions.map(s=>{if(!s||!okId(s.id)||!okId(s.track)||!okName(s.name)||!ok(s.start,0,4e12)||!Array.isArray(s.laps)||!s.laps.length||!s.laps.every(l=>l&&ok(l.t,1,36e5)&&ok(l.v,0,500)))bad();return{id:s.id,start:s.start,track:s.track,name:s.name,laps:s.laps.map(l=>({t:l.t,v:l.v}))}});
+  const T=d.tracks.map(t=>{if(!t||!okId(t.id)||!okName(t.name)||!Array.isArray(t.pts)||t.pts.length<8||t.pts.length>2e4||!t.pts.every(p=>Array.isArray(p)&&ok(p[0],-90,90)&&ok(p[1],-180,180)))bad();return{id:t.id,name:t.name,place:'Grabado por ti',rec:1,pts:t.pts.map(p=>[p[0],p[1]])}});
+  const B=Object.entries(d.best);if(!B.every(([k,v])=>okId(k)&&ok(v,1,36e5)))bad();
+  const h=new Map(hist.map(s=>[s.id,s]));let ns=0,nt=0;
+  for(const s of S){const o=h.get(s.id);if(!o)ns++;if(!o||s.laps.length>o.laps.length)h.set(s.id,s)}
+  const m=new Map(mine.map(t=>[t.id,t]));for(const t of T)if(!m.has(t.id)){m.set(t.id,t);nt++}
+  const H=[...h.values()],M=[...m.values()],old=[hist,mine];
+  if(!save('hist',H)||!save('mine',M)){save('hist',old[0]);save('mine',old[1]);throw Error('No cabe en la memoria. No se ha cambiado nada.')}
+  hist=H;mine=M;for(const[k,v]of B){const c=get('best:'+k,null);if(!c||v<c)set('best:'+k,v)}
+  return{ns,nt}};
+const hm=t=>$('hmsg').textContent=t;
+$('hist').onclick=()=>{hm('');history();$('home').hidden=true;$('hview').hidden=false;scrollTo(0,0)};
+$('hback').onclick=()=>{$('hview').hidden=true;$('home').hidden=false;list()};
+$('exp').onclick=async()=>{
+  const n=new Date(),name='minimapa-'+n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')+'.json';
+  const f=new File([JSON.stringify(A.dump())],name,{type:'application/json'});
+  // En el iPhone, el menú Compartir permite «Guardar en Archivos»; en el resto, descarga normal
+  if(navigator.maxTouchPoints>0&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});hm('Datos exportados.');return}catch(e){if(e.name==='AbortError'){hm('Descarga cancelada.');return}}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);hm('Descargado: '+name)};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{if(f.size>2e7)throw Error('El archivo es demasiado grande.');let d;try{d=JSON.parse(await f.text())}catch{throw Error('Ese archivo no se puede leer.')}
+    const r=A.merge(d);history();hm(r.ns||r.nt?'Importado: '+r.ns+(r.ns===1?' tanda nueva':' tandas nuevas')+(r.nt?' y '+r.nt+(r.nt===1?' circuito':' circuitos'):'')+'.':'Ya lo tenías todo: no había tandas nuevas.')}catch(x){hm(x.message)}};
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 A.start=start;A.stop=stop;list();
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 })();
