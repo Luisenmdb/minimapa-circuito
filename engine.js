@@ -66,6 +66,7 @@ function stat(m,r,n){
 const mod=(a,L)=>((a%L)+L)%L, fwd=(a,b,L)=>mod(b-a,L), cdiff=(a,b,L)=>{const d=mod(b-a,L);return d>L/2?d-L:d};
 function at(m,s){const f=mod(s,m.L)/m.ds,i=Math.floor(f)%m.N,j=(i+1)%m.N,t=f-Math.floor(f),a=m.P[i],b=m.P[j];
   return{x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t,th:m.th[i]+wrap(m.th[j]-m.th[i])*t}}
+const onLine=(m,l,s)=>{const f=mod(s,m.L)/m.ds,i=Math.floor(f)%m.N,j=(i+1)%m.N,t=f-Math.floor(f),a=l.X[i],b=l.X[j];return{x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t,th:l.th[i]+wrap(l.th[j]-l.th[i])*t}};
 const toXY=(m,la,lo)=>[(lo-m.o[1])*m.cs*R,(la-m.o[0])*R];
 const toLL=(m,x,y)=>[m.o[0]+y/R,m.o[1]+x/R/m.cs];
 function project(m,x,y,hd,sp){ // hd y sp opcionales
@@ -84,6 +85,45 @@ function next(m,s,n=3){
     .sort((a,b)=>a.dist-b.dist).slice(0,n);
 }
 
+// ---------- Trazada (solo simulación) ----------
+function width(m,track){ // anchura en cada punto; la recta de meta puede ser más ancha
+  const[g,st]=track.w||[0],b=g||12,a=new Array(m.N).fill(b),c=m.corners;
+  if(st&&c.length){const l=c[c.length-1],from=l.s0+l.len+15,to=c[0].s0-15;for(let i=0;i<m.N;i++){const s=i*m.ds;if(s>from||s<to)a[i]=st}}
+  return gauss(a,5);
+}
+const AY=8.5,BR=7.5,AC=4.5,VM=62; // agarre, freno, aceleración (m/s²) y velocidad máxima de una moto genérica
+function lap(m,off){ // velocidad en cada punto y tiempo de vuelta siguiendo una trazada
+  const N=m.N,X=m.P.map((p,i)=>[p[0]+Math.cos(m.th[i])*off[i],p[1]-Math.sin(m.th[i])*off[i]]);
+  const dl=X.map((a,i)=>{const b=X[(i+1)%N];return Math.hypot(b[0]-a[0],b[1]-a[1])});
+  const th=X.map((_,i)=>{const a=X[(i-1+N)%N],b=X[(i+1)%N];return Math.atan2(b[0]-a[0],b[1]-a[1])});
+  const k=gauss(th.map((_,i)=>Math.abs(wrap(th[(i+1)%N]-th[(i-1+N)%N])/(dl[i]+dl[(i-1+N)%N]))),1);
+  const v=k.map(q=>Math.min(VM,Math.sqrt(AY/Math.max(q,1e-4))));
+  const free=(i,s)=>Math.sqrt(Math.max(0,1-(s*s*k[i]/AY)**2)); // agarre que queda tras el que gasta la curva
+  for(let q=0;q<2*N;q++){const i=q%N,j=(i+1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*Math.min(AC,300/v[i])*free(i,v[i])*dl[i]))}
+  for(let q=2*N;q>0;q--){const i=q%N,j=(q-1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*BR*free(i,v[i])*dl[j]))}
+  let t=0;for(let i=0;i<N;i++)t+=2*dl[i]/(v[i]+v[(i+1)%N]);
+  return{off,X,dl,v,th,t};
+}
+function raceLine(m,track){
+  const N=m.N,w=width(m,track),lim=w.map(x=>x/2-1); // 1 m de margen hasta el borde
+  const nx=m.th.map(Math.cos),ny=m.th.map(a=>-Math.sin(a));let best=null;
+  // Minimiza curvatura + mu·longitud; de paso grueso a fino. Se elige la mezcla más rápida
+  for(const mu of[0,3e-5,1e-4,3e-4,1e-3,3e-3]){
+    let a=new Array(N).fill(0);
+    for(const st of[16,8,4,2,1]){
+      const id=[];for(let i=0;i<=N-st;i+=st)id.push(i);const n=id.length,L2=mu*(st*m.ds)**2;
+      const x=id.map(i=>m.P[i][0]+nx[i]*a[i]),y=id.map(i=>m.P[i][1]+ny[i]*a[i]);
+      for(let it=0;it<(st>1?250:120);it++)for(let q=0;q<n;q++){const i=id[q],A=(q-1+n)%n,B=(q+1)%n,C=(q-2+n)%n,D=(q+2)%n;
+        const tx=((4+L2)*(x[A]+x[B])-x[C]-x[D])/(6+2*L2),ty=((4+L2)*(y[A]+y[B])-y[C]-y[D])/(6+2*L2);
+        const g=a[i]+1.5*((tx-m.P[i][0])*nx[i]+(ty-m.P[i][1])*ny[i]-a[i]),o=Math.max(-lim[i],Math.min(lim[i],g));
+        a[i]=o;x[q]=m.P[i][0]+nx[i]*o;y[q]=m.P[i][1]+ny[i]*o}
+      if(st>1){const b=a.slice();for(let q=0;q<n;q++){const i=id[q],j=q+1<n?id[q+1]:N,e=a[j%N];for(let z=i+1;z<j;z++)b[z]=a[i]+(e-a[i])*(z-i)/(j-i)}a=b}
+    }
+    a=gauss(a,1).map((o,i)=>Math.max(-lim[i],Math.min(lim[i],o)));
+    const r=lap(m,a);if(!best||r.t<best.t)best={...r,mu}
+  }
+  best.w=w;best.est=!(track.w&&track.w[0]);return best;
+}
 class Tracker{
   constructor(track,rev,best){this.track=track;this.m=build(track,rev);this.best=best||null;this.last=null;this.laps=0;this.reset();this.vote=0}
   reset(){this.on=false;this.fix=null;this.s=0;this.v=0;this.a=0;this.off=0;this.lapT=null;this.run=0;this.bad=0}
@@ -126,14 +166,14 @@ class Tracker{
 
 // Simulador: perfil de velocidad verosímil según el radio, y GPS a 1 Hz con ruido
 class Sim{
-  constructor(track,rev,noise=3){const m=this.m=build(track,rev),n=m.N,v=m.k.map(k=>Math.min(62,Math.sqrt(8.5/Math.max(Math.abs(k),1e-4))));
+  constructor(track,rev,noise=3,line=null){const m=this.m=build(track,rev),n=m.N;this.line=line;this.s=m.L-250;this.noise=noise;this.e=[0,0];if(line){this.prof=line.v;return}const v=m.k.map(k=>Math.min(62,Math.sqrt(8.5/Math.max(Math.abs(k),1e-4))));
     for(let q=0;q<2*n;q++){const i=q%n,j=(i+1)%n;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*4.5*m.ds))}
     for(let q=2*n;q>0;q--){const i=q%n,j=(q-1)%n;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*7.5*m.ds))}
-    this.prof=v;this.s=m.L-250;this.noise=noise;this.e=[0,0]}
-  step(dt){const m=this.m;this.v=this.prof[Math.floor(this.s/m.ds)%m.N];this.s=mod(this.s+this.v*dt,m.L)}
-  fix(t){const m=this.m,p=at(m,this.s),r=()=>(Math.random()+Math.random()+Math.random()-1.5)*2*this.noise;
+    this.prof=v}
+  step(dt){const m=this.m,i=Math.floor(this.s/m.ds)%m.N;this.v=this.prof[i];this.s=mod(this.s+this.v*dt*(this.line?m.ds/this.line.dl[i]:1),m.L)}
+  fix(t){const m=this.m,p=this.line?onLine(m,this.line,this.s):at(m,this.s),r=()=>(Math.random()+Math.random()+Math.random()-1.5)*2*this.noise;
     this.e=this.e.map(e=>e*.85+r()*.5); // error que deriva, como el GPS real
     const[la,lo]=toLL(m,p.x+this.e[0],p.y+this.e[1]);return{t,lat:la,lon:lo,speed:this.v,heading:p.th}}
 }
-window.E={build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
+window.E={raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
 })();

@@ -47,10 +47,12 @@ let dirSeen,dirT; // aviso breve del sentido
 let full=false,ses,lapV,lastOn; // tanda en curso, máxima de la vuelta y último momento en pista
 let tk,sim,watch,timer,raf,view,said,gpsErr,acc;
 function start(t,simulate){
-  active=true;wake();$('home').hidden=true;$('ride').hidden=false;view=null;said=null;gpsErr='';acc=0;
+  active=true;wake();$('home').hidden=true;$('ride').hidden=false;$('simtag').textContent='';view=null;said=null;gpsErr='';acc=0;
   ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,revOf(t),simulate?null:get(bkey(t,revOf(t)),null));dirSeen=null;dirT=0;sim=A.sim=null;
-  if(simulate){sim=A.sim=new E.Sim(t,revOf(t));let last=Date.now(),nf=0;
-    timer=setInterval(()=>{const n=Date.now();sim.step(Math.min(1,(n-last)/1000));last=n;if(n>=nf){nf=n+1000;tk.update(sim.fix(n))}},20)}
+  if(simulate){// En los circuitos grabados solo hay tu recorrido, no la calzada: sin anchura ni trazada
+    const ln=t.rec?null:E.raceLine(tk.m,t);sim=A.sim=new E.Sim(t,revOf(t),ln?0:3,ln);sim.t=Date.now();let last=sim.t,nf=0;
+    if(ln){const a=Math.round(Math.min(...ln.w)),b=Math.round(Math.max(...ln.w));$('simtag').textContent='Ancho '+(ln.est?'estimado ':'')+(a===b?a:a+'–'+b)+' m · trazada orientativa'}
+    timer=setInterval(()=>{const n=Date.now();sim.step(Math.min(1,(n-last)/1000));last=sim.t=n;if(n>=nf){nf=n+1000;tk.update(sim.fix(n))}},20)}
   else{say('Buscando GPS');watch=navigator.geolocation?navigator.geolocation.watchPosition(p=>{gpsErr='';const f=clean(p);acc=f.acc;if(f.acc<60)A.onFix(f)},e=>gpsErr=gerr(e),GEO):null;if(watch==null)gpsErr='Este navegador no da ubicación'}
   cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
@@ -83,7 +85,8 @@ function arrowPath(c){ // flecha cuyo giro refleja el ángulo real de la curva
 const txt=(i,v)=>{const e=$(i);if(e.textContent!==v)e.textContent=v};
 function frame(){
   raf=requestAnimationFrame(frame);
-  const now=Date.now(),st=tk.state(now),m=tk.m;
+  const now=Date.now(),st=tk.state(now),m=tk.m,ln=sim&&sim.line;
+  if(ln&&st&&sim.v){st.v=sim.v;st.s=E.mod(sim.s+sim.v*Math.min(.1,(now-sim.t)/1000),m.L)} // en simulación la posición es exacta
   if(tk.track.both&&st&&st.on&&dirSeen!==m.rev){dirSeen=m.rev;dirT=now+4000}
   const w=(full&&'Memoria llena: descarga tus datos')||gpsErr||(!st?'Buscando GPS…':st.lost?'GPS perdido':!st.on?'Fuera del trazado':acc>25?'GPS poco preciso':now<dirT?'Sentido '+m.dir:'');
   $('warn').hidden=!w;txt('warn',w);
@@ -99,13 +102,13 @@ function frame(){
     // Voz: unos 4 s antes de la entrada
     const up=nx.find(q=>q.dist>0);
     if(up&&st.v>5&&up.dist<Math.max(50,st.v*4)&&said!==up.c.n){said=up.c.n;say((up.c.dir>0?'Derecha ':'Izquierda ')+up.c.name)}}
-  draw(st,m,nx,live);
+  draw(st,m,nx,live,ln);
 }
-function draw(st,m,nx,live){
+function draw(st,m,nx,live,ln){
   const[c,W,H]=fit($('map'));c.fillStyle='#0b0d10';c.fillRect(0,0,W,H);
   if(!st){outline(c,m.P,30,70,W-60,H-150,'#59616d',8);return}
-  const p=live?E.at(m,st.s):{x:st.x,y:st.y,th:st.hd??(view?view.th:0)};
-  const look=live?E.at(m,st.s+15+st.v*.5).th:p.th,far=(live?115+Math.min(60,st.v)*1.3:190)*Math.max(1,Math.min(1.6,H/W*1.1)); // distancia de la cámara a la moto (m)
+  const p=live?(ln?E.onLine(m,ln,st.s):E.at(m,st.s)):{x:st.x,y:st.y,th:st.hd??(view?view.th:0)};
+  const look=live?E.at(m,st.s+15+st.v*.5).th:p.th,far=(live?115+Math.min(60,st.v)*1.3:190)*Math.max(1,Math.min(1.6,H/W*1.1))*(ln?.45:1); // distancia de la cámara a la moto (m)
   const now=performance.now();
   if(!view)view={x:p.x,y:p.y,th:look,far,t:now};
   const dt=Math.min(.1,(now-view.t)/1000);view.t=now;
@@ -118,23 +121,38 @@ function draw(st,m,nx,live){
   const poly=v=>{ // recorta lo que queda tras la cámara y añade el polígono
     const o=[];for(let i=0;i<v.length;i++){const a=v[i],b=v[(i+1)%v.length],A=a[2]>=NEAR,B=b[2]>=NEAR;if(A)o.push(a);if(A!==B){const t=(NEAR-a[2])/(b[2]-a[2]);o.push(a.map((n,j)=>n+(b[j]-n)*t))}}
     if(o.length<3)return;o.forEach((q,i)=>{const r=scr(q);i?c.lineTo(...r):c.moveTo(...r)});c.closePath()};
-  const road=(a,b,col,hw)=>{c.beginPath();let l=null,r=null;for(let i=a;i<=b;i++){const j=((i%m.N)+m.N)%m.N,q=m.P[j],nx=Math.cos(m.th[j])*hw,ny=-Math.sin(m.th[j])*hw,L=cam(q[0]-nx,q[1]-ny),R=cam(q[0]+nx,q[1]+ny);
-    if(l&&Math.max(l[2],L[2])>NEAR)poly([l,L,R,r]);l=L;r=R}c.fillStyle=col;c.fill()};
-  road(0,m.N,'#e8ebef',9.5);road(0,m.N,'#39414c',7.8);
+  // En marcha la calzada va ensanchada para que se lea bien; en simulación, a su anchura
+  const half=(j,e)=>ln?ln.w[j]/2-(e?0:.35):e?9.5:7.8;
+  // Une los bordes en tiras, sin lo que cae fuera de pantalla y con menos puntos a lo lejos: rellenar miles de piezas sueltas va lentísimo
+  const strip=(a,b,col,edge)=>{
+    c.beginPath();let A=[],B=[];
+    const flush=()=>{if(A.length>1){A.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));for(let i=B.length-1;i>=0;i--)c.lineTo(B[i][0],B[i][1]);c.closePath()}A=[];B=[]};
+    const out=(p,q)=>p.every((v,i)=>v[0]<-20&&q[i][0]<-20)||p.every((v,i)=>v[0]>W+20&&q[i][0]>W+20)||p.every((v,i)=>v[1]>H+20&&q[i][1]>H+20);
+    let l=null,i=a;
+    while(true){const e=edge(((i%m.N)+m.N)%m.N),z=Math.min(e[0][2],e[1][2]);
+      if(l){const zl=Math.min(l[0][2],l[1][2]);
+        if(z>NEAR&&zl>NEAR){const p=l.map(scr),q=e.map(scr);if(out(p,q))flush();else{if(!A.length){A.push(p[0]);B.push(p[1])}A.push(q[0]);B.push(q[1])}}
+        else{flush();if(Math.max(l[0][2],l[1][2],e[0][2],e[1][2])>NEAR)poly([l[0],e[0],e[1],l[1]])}}
+      l=e;if(i>=b)break;i=Math.min(b,i+(z>view.far*9?4:z>view.far*4?2:1))}
+    flush();c.fillStyle=col;c.fill()};
+  const road=(a,b,col,e)=>strip(a,b,col,j=>{const q=m.P[j],hw=half(j,e),nx=Math.cos(m.th[j])*hw,ny=-Math.sin(m.th[j])*hw;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]});
+  road(0,m.N,'#e8ebef',1);road(0,m.N,'#39414c',0);
   const near=live?E.next(m,st.s,5):[];
-  for(const{c:q}of near.slice().reverse()){const a=Math.round(q.s0/m.ds);road(a,a+Math.round(q.len/m.ds),COL[q.sev],7.8)}
-  road(-1,1,'#fff',9.5); // meta
+  for(const{c:q}of near.slice().reverse()){const a=Math.round(q.s0/m.ds);road(a,a+Math.round(q.len/m.ds),COL[q.sev],0)}
+  road(-1,1,'#fff',1); // meta
+  if(ln){ // trazada: línea azul con borde oscuro
+    for(const[col,k]of[['#0b0d10',1.9],['#4aa8ff',1]])strip(0,m.N,col,j=>{const q=ln.X[j],z=cam(q[0],q[1])[2],h=z>0?Math.max(1.6,Math.min(6,F*.7/z))*k*z/F/2:.3,nx=Math.cos(ln.th[j])*h,ny=-Math.sin(ln.th[j])*h;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]})}
   // Lejanía difuminada
   const fog=c.createLinearGradient(0,0,0,H*.22);fog.addColorStop(0,'#0b0d10');fog.addColorStop(1,'#0b0d1000');c.fillStyle=fog;c.fillRect(0,0,W,H*.22);
   // Números de curva: la más cercana manda si se pisan
   c.textAlign='center';c.textBaseline='middle';const put=[];
-  for(const{c:q}of near){const a=E.at(m,q.apex),g=cam(a.x-q.dir*Math.cos(a.th)*9.5,a.y+q.dir*Math.sin(a.th)*9.5);if(g[2]<NEAR)continue;
+  for(const{c:q}of near){const a=E.at(m,q.apex),hw=half(Math.round(q.apex/m.ds)%m.N,1),g=cam(a.x-q.dir*Math.cos(a.th)*hw,a.y+q.dir*Math.sin(a.th)*hw);if(g[2]<NEAR)continue;
     const e=scr(g),z=Math.max(17,Math.min(28,26*view.far/g[2]*1.3)),r=[e[0]-Math.sign(Math.cos(a.th-view.th)*q.dir||1)*z*.8,e[1]-z*.5];
     if(r[0]<z||r[0]>W-z||r[1]<z||r[1]>H-z||put.some(o=>Math.hypot(o[0]-r[0],o[1]-r[1])<(o[2]+z)*.75))continue;put.push([...r,z]);
     c.font='800 '+z+'px system-ui';c.lineJoin='round';c.lineWidth=z*.4;c.strokeStyle='#0b0d10';c.strokeText(q.n,r[0],r[1]+1);c.fillStyle=COL[q.sev];c.fillText(q.n,r[0],r[1]+1)}
   // Moto: flecha tumbada sobre el suelo, tamaño constante en pantalla
-  {const k=view.far*Math.cos(al)/F,sa=Math.sin(p.th),ca=Math.cos(p.th),V=[[0,40],[24,-26],[0,-12],[-24,-26]].map(([u,w])=>scr(cam(p.x+(u*ca+w*sa)*k,p.y+(-u*sa+w*ca)*k)));
-   c.beginPath();V.forEach((r,i)=>i?c.lineTo(...r):c.moveTo(...r));c.closePath();c.lineJoin='round';c.strokeStyle='#0b0d10';c.lineWidth=7;c.stroke();c.fillStyle='#fff';c.fill()}
+  {const k=view.far*Math.cos(al)/F*(ln?.55:1),sa=Math.sin(p.th),ca=Math.cos(p.th),V=[[0,40],[24,-26],[0,-12],[-24,-26]].map(([u,w])=>scr(cam(p.x+(u*ca+w*sa)*k,p.y+(-u*sa+w*ca)*k)));
+   c.beginPath();V.forEach((r,i)=>i?c.lineTo(...r):c.moveTo(...r));c.closePath();c.lineJoin='round';c.strokeStyle='#0b0d10';c.lineWidth=ln?5:7;c.stroke();c.fillStyle='#fff';c.fill()}
   // Vista general
   const s=Math.min(120,W*.3);c.fillStyle='#0b0d10d9';c.beginPath();c.roundRect(W-s-12,H-s-12,s,s,12);c.fill();
   const g=outline(c,m.P,W-s,H-s,s-24,s-24,'#aab2bd',3),r=g([p.x,p.y]);c.beginPath();c.arc(r[0],r[1],6,0,7);c.fillStyle='#ffd21f';c.fill();
