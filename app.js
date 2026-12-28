@@ -109,10 +109,11 @@ function frame(){
     if(up&&st.v>5&&up.dist<Math.max(50,st.v*4)&&said!==up.c.n){said=up.c.n;say((up.c.dir>0?'Derecha ':'Izquierda ')+up.c.name)}}
   {const e=$('brk');let x='';if(ln&&live&&ln.zones.length){ // próxima frenada y velocidad al soltar el freno
       const z=ln.zones.map(o=>{const d=E.mod(st.s-o.s0,m.L);return{o,d:d<o.len?0:m.L-d}}).sort((a,b)=>a.d-b.d)[0],km=Math.round(z.o.vout*3.6/5)*5+' km/h';
-      x=z.d?(z.d<400?'Frena en '+Math.round(z.d/10)*10+' m → '+km:'Sin frenar'):'Frenando → '+km;e.className=z.d?'':'on'}
+      x=z.d?(z.d<400?'Frena en '+Math.round(z.d/10)*10+' m → '+km:'Sin frenar'):'Frenando → '+km;e.className=z.d?'':'on';e.style.background=z.d?'':heat(E.urge(m,z.o,st.s,st.v))}
     e.hidden=!x;txt('brk',x)}
   draw(st,m,nx,live,ln);
 }
+const heat=x=>{const a=x<.5?[46,204,113]:[255,208,32],b=x<.5?[255,208,32]:[255,48,40],k=x<.5?x*2:x*2-1;return'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*k))+')'}; // verde → amarillo → rojo
 function draw(st,m,nx,live,ln){
   const[c,W,H]=fit($('map'));c.fillStyle='#0b0d10';c.fillRect(0,0,W,H);
   if(!st){outline(c,m.P,30,70,W-60,H-150,'#59616d',8);return}
@@ -147,10 +148,15 @@ function draw(st,m,nx,live,ln){
   const road=(a,b,col,e)=>strip(a,b,col,j=>{const q=m.P[j],hw=half(j,e),nx=Math.cos(m.th[j])*hw,ny=-Math.sin(m.th[j])*hw;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]});
   road(0,m.N,'#e8ebef',1);road(0,m.N,'#39414c',0);
   const near=live?E.next(m,st.s,5):[];
-  for(const{c:q}of near.slice().reverse()){const a=Math.round(q.s0/m.ds);road(a,a+Math.round(q.len/m.ds),COL[q.sev],0)}
+  for(const{c:q}of near.slice().reverse()){const a=Math.round(q.s0/m.ds);road(a,a+Math.round(q.len/m.ds),COL[q.sev]+(ln?'59':''),0)} // en simulación, tenue para no confundirse con la trazada
   road(-1,1,'#fff',1); // meta
   if(ln){ // trazada: línea azul con borde oscuro
-    for(const[col,k]of[['#0b0d10',1.9],['#4aa8ff',1],['#ff3b30',1.25]])for(const g of k===1.25?ln.zones:[{a:0,b:m.N}])strip(g.a,g.b,col,j=>{const q=ln.X[j],z=cam(q[0],q[1])[2],h=z>0?Math.max(1.6,Math.min(6,F*.7/z))*k*z/F/2:.3,nx=Math.cos(ln.th[j])*h,ny=-Math.sin(ln.th[j])*h;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]})}
+    const line=(a,b,col,k)=>strip(a,b,col,j=>{const q=ln.X[j],z=cam(q[0],q[1])[2],h=z>0?Math.max(1.6,Math.min(6,F*.7/z))*k*z/F/2:.3,nx=Math.cos(ln.th[j])*h,ny=-Math.sin(ln.th[j])*h;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]});
+    line(0,m.N,'#0b0d10',1.9);line(0,m.N,heat(0),1.1);
+    if(live)for(const z of ln.zones){const u=E.urge(m,z,st.s,st.v);if(u<.04)continue;
+      const lead=Math.round(Math.min(60,z.len*.5)/m.ds); // el color entra poco a poco antes del punto de frenada
+      for(let i=-lead;i<0;i+=2)line(z.a+i,z.a+Math.min(0,i+2),heat(u*(i+lead+1)/(lead+1)),1.15);
+      line(z.a,z.b,heat(u),1.15)}}
   // Lejanía difuminada
   const fog=c.createLinearGradient(0,0,0,H*.22);fog.addColorStop(0,'#0b0d10');fog.addColorStop(1,'#0b0d1000');c.fillStyle=fog;c.fillRect(0,0,W,H*.22);
   // Números de curva: la más cercana manda si se pisan

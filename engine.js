@@ -91,8 +91,8 @@ function width(m,track){ // anchura en cada punto; la recta de meta puede ser m�
   if(st&&c.length){const l=c[c.length-1],from=l.s0+l.len+15,to=c[0].s0-15;for(let i=0;i<m.N;i++){const s=i*m.ds;if(s>from||s<to)a[i]=st}}
   return gauss(a,5);
 }
-// BMW R 1300 RS: 107 kW (90 % en rueda), 245 kg en orden de marcha + 90 kg de piloto equipado, 240 km/h. drag: ½·ρ·CdA supuesto
-const BIKE={P:107e3*.9,M:335,vm:240/3.6,drag:.27};
+// BMW R 1300 RS: 107 kW (90 % en rueda), 245 kg en orden de marcha + 92 kg de piloto equipado, 240 km/h. drag: ½·ρ·CdA supuesto
+const BIKE={P:107e3*.9,M:337,vm:240/3.6,drag:.27};
 // Ritmos (supuestos): inclinación máxima, frenada y parte del gas. La estribera roza hacia 48°, así que todos dejan margen
 const PACE=[{name:'Tranquilo',lean:25,br:.4,gas:.5},{name:'Medio',lean:33,br:.55,gas:.75},{name:'Rápido',lean:40,br:.7,gas:1}];
 function lap(m,off,pc=PACE[1]){
@@ -114,6 +114,15 @@ function lap(m,off,pc=PACE[1]){
     else if(cur){z.push(cur);cur=null}}
   const zones=z.map(o=>({s0:(o.a%N)*m.ds,len:(o.b-o.a)*m.ds,a:o.a,b:o.b,vin:v[o.a%N],vout:v[o.b%N]})).filter(o=>o.vin-o.vout>2.5);
   return{off,X,dl,v,th,t,zones,k};
+}
+// Urgencia de frenar en una zona, de 0 (verde) a 1 (rojo), con la velocidad v en el punto s.
+// Sube al acercarse al punto de frenada, baja según te aproximas a la velocidad de paso y sigue en 1 si vas pasado
+function urge(m,z,s,v){
+  const into=mod(s-z.s0,m.L),inside=into<z.len,left=inside?z.len-into:mod(z.s0-s,m.L)+z.len,over=v-z.vout;
+  if(over<1)return 0;
+  const r=(v*v-z.vout**2)/2/Math.max(left,4)/((z.vin**2-z.vout**2)/2/z.len);
+  if(r>1.3&&over>3)return 1;
+  return Math.max(0,Math.min(1,(r-.45)/.5))*Math.min(1,over/(z.vin-z.vout))**.8;
 }
 function raceLine(m,track,pace=1){
   const N=m.N,w=width(m,track),lim=w.map(x=>x/2-1); // 1 m de margen hasta el borde
@@ -186,5 +195,5 @@ class Sim{
     this.e=this.e.map(e=>e*.85+r()*.5); // error que deriva, como el GPS real
     const[la,lo]=toLL(m,p.x+this.e[0],p.y+this.e[1]);return{t,lat:la,lon:lo,speed:this.v,heading:p.th}}
 }
-window.E={PACE,BIKE,raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
+window.E={urge,PACE,BIKE,raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
 })();
