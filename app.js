@@ -14,6 +14,11 @@ function outline(c,P,x,y,w,h,col,lw,closed=true){const[a,b,e,d]=box(P),k=Math.mi
 
 // Sentido elegido, y clave de la mejor vuelta: cada sentido lleva la suya
 const revOf=t=>!!(t.both&&get('dir:'+t.id,false)),bkey=(t,rev)=>'best:'+t.id+(rev?'-r':'');
+// Ritmo de la simulación
+const pace=()=>{const p=get('ritmo',0);return E.PACE[p]?p:0};
+E.PACE.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.name;b.onclick=()=>{set('ritmo',i);paces()};$('pace').append(b)});
+function paces(){[...$('pace').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===pace())));$('pinfo').textContent='Hasta '+E.PACE[pace()].lean+'° de inclinación. Solo afecta a Simular.'}
+paces();
 // ---------- Inicio ----------
 function list(){
   const ul=$('list');ul.textContent='';
@@ -50,8 +55,8 @@ function start(t,simulate){
   active=true;wake();$('home').hidden=true;$('ride').hidden=false;$('simtag').textContent='';view=null;said=null;gpsErr='';acc=0;
   ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,revOf(t),simulate?null:get(bkey(t,revOf(t)),null));dirSeen=null;dirT=0;sim=A.sim=null;
   if(simulate){// En los circuitos grabados solo hay tu recorrido, no la calzada: sin anchura ni trazada
-    const ln=t.rec?null:E.raceLine(tk.m,t);sim=A.sim=new E.Sim(t,revOf(t),ln?0:3,ln);sim.t=Date.now();let last=sim.t,nf=0;
-    if(ln){const a=Math.round(Math.min(...ln.w)),b=Math.round(Math.max(...ln.w));$('simtag').textContent='Ancho '+(ln.est?'estimado ':'')+(a===b?a:a+'–'+b)+' m · trazada orientativa'}
+    const ln=t.rec?null:E.raceLine(tk.m,t,pace());sim=A.sim=new E.Sim(t,revOf(t),ln?0:3,ln);sim.t=Date.now();let last=sim.t,nf=0;
+    if(ln){const a=Math.round(Math.min(...ln.w)),b=Math.round(Math.max(...ln.w));$('simtag').textContent='Ancho '+(ln.est?'estimado ':'')+(a===b?a:a+'–'+b)+' m · ritmo '+ln.pace.name.toLowerCase()+' · orientativo'}
     timer=setInterval(()=>{const n=Date.now();sim.step(Math.min(1,(n-last)/1000));last=sim.t=n;if(n>=nf){nf=n+1000;tk.update(sim.fix(n))}},20)}
   else{say('Buscando GPS');watch=navigator.geolocation?navigator.geolocation.watchPosition(p=>{gpsErr='';const f=clean(p);acc=f.acc;if(f.acc<60)A.onFix(f)},e=>gpsErr=gerr(e),GEO):null;if(watch==null)gpsErr='Este navegador no da ubicación'}
   cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
@@ -102,6 +107,10 @@ function frame(){
     // Voz: unos 4 s antes de la entrada
     const up=nx.find(q=>q.dist>0);
     if(up&&st.v>5&&up.dist<Math.max(50,st.v*4)&&said!==up.c.n){said=up.c.n;say((up.c.dir>0?'Derecha ':'Izquierda ')+up.c.name)}}
+  {const e=$('brk');let x='';if(ln&&live&&ln.zones.length){ // próxima frenada y velocidad al soltar el freno
+      const z=ln.zones.map(o=>{const d=E.mod(st.s-o.s0,m.L);return{o,d:d<o.len?0:m.L-d}}).sort((a,b)=>a.d-b.d)[0],km=Math.round(z.o.vout*3.6/5)*5+' km/h';
+      x=z.d?(z.d<400?'Frena en '+Math.round(z.d/10)*10+' m → '+km:'Sin frenar'):'Frenando → '+km;e.className=z.d?'':'on'}
+    e.hidden=!x;txt('brk',x)}
   draw(st,m,nx,live,ln);
 }
 function draw(st,m,nx,live,ln){
@@ -141,7 +150,7 @@ function draw(st,m,nx,live,ln){
   for(const{c:q}of near.slice().reverse()){const a=Math.round(q.s0/m.ds);road(a,a+Math.round(q.len/m.ds),COL[q.sev],0)}
   road(-1,1,'#fff',1); // meta
   if(ln){ // trazada: línea azul con borde oscuro
-    for(const[col,k]of[['#0b0d10',1.9],['#4aa8ff',1]])strip(0,m.N,col,j=>{const q=ln.X[j],z=cam(q[0],q[1])[2],h=z>0?Math.max(1.6,Math.min(6,F*.7/z))*k*z/F/2:.3,nx=Math.cos(ln.th[j])*h,ny=-Math.sin(ln.th[j])*h;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]})}
+    for(const[col,k]of[['#0b0d10',1.9],['#4aa8ff',1],['#ff3b30',1.25]])for(const g of k===1.25?ln.zones:[{a:0,b:m.N}])strip(g.a,g.b,col,j=>{const q=ln.X[j],z=cam(q[0],q[1])[2],h=z>0?Math.max(1.6,Math.min(6,F*.7/z))*k*z/F/2:.3,nx=Math.cos(ln.th[j])*h,ny=-Math.sin(ln.th[j])*h;return[cam(q[0]-nx,q[1]-ny),cam(q[0]+nx,q[1]+ny)]})}
   // Lejanía difuminada
   const fog=c.createLinearGradient(0,0,0,H*.22);fog.addColorStop(0,'#0b0d10');fog.addColorStop(1,'#0b0d1000');c.fillStyle=fog;c.fillRect(0,0,W,H*.22);
   // Números de curva: la más cercana manda si se pisan

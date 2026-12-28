@@ -45,5 +45,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px;font-size:17px;font-va
 th,td{text-align:right;padding:7px 0}th:first-child,td:first-child{text-align:left}tr.best td{color:#ffd21f;font-weight:700}
 .dirs{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#171b21;border-radius:14px;padding:4px;margin-top:8px}
 .dirs button{background:none;color:#b9c0ca;font-size:16px;min-height:44px;padding:6px}.dirs button[aria-pressed=true]{background:#39414c;color:#fff}
-#simtag{position:absolute;left:12px;right:12px;top:8px;color:#b9c0ca;font-size:14px;text-align:center;pointer-events:none}
-#warn:not([hidden])+#simtag{display:none}
+#siminfo{position:absolute;left:12px;right:12px;top:8px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+#brk{background:#232830e6;font-size:22px;font-weight:800;padding:7px 16px;border-radius:12px;font-variant-numeric:tabular-nums}#brk.on{background:#ff3b30;color:#111}
+#simtag{color:#b9c0ca;font-size:14px}#warn:not([hidden])+#siminfo{display:none}
+.pace{margin-bottom:18px}.pace h2{font-size:17px}.pace p{color:#b9c0ca;font-size:15px;margin-top:6px}#pace{grid-template-columns:repeat(3,1fr)}

@@ -91,20 +91,31 @@ function width(m,track){ // anchura en cada punto; la recta de meta puede ser m�
   if(st&&c.length){const l=c[c.length-1],from=l.s0+l.len+15,to=c[0].s0-15;for(let i=0;i<m.N;i++){const s=i*m.ds;if(s>from||s<to)a[i]=st}}
   return gauss(a,5);
 }
-const AY=8.5,BR=7.5,AC=4.5,VM=62; // agarre, freno, aceleración (m/s²) y velocidad máxima de una moto genérica
-function lap(m,off){ // velocidad en cada punto y tiempo de vuelta siguiendo una trazada
+// BMW R 1300 RS: 107 kW (90 % en rueda), 245 kg en orden de marcha + 90 kg de piloto equipado, 240 km/h. drag: ½·ρ·CdA supuesto
+const BIKE={P:107e3*.9,M:335,vm:240/3.6,drag:.27};
+// Ritmos (supuestos): inclinación máxima, frenada y parte del gas. La estribera roza hacia 48°, así que todos dejan margen
+const PACE=[{name:'Tranquilo',lean:25,br:.4,gas:.5},{name:'Medio',lean:33,br:.55,gas:.75},{name:'Rápido',lean:40,br:.7,gas:1}];
+function lap(m,off,pc=PACE[1]){
+  const AY=9.81*Math.tan(pc.lean*rad),BR=9.81*pc.br,VM=BIKE.vm;
+  const acc=v=>Math.min(7*pc.gas,pc.gas*BIKE.P/v/BIKE.M),air=v=>BIKE.drag*v*v/BIKE.M; // velocidad en cada punto y tiempo de vuelta siguiendo una trazada
   const N=m.N,X=m.P.map((p,i)=>[p[0]+Math.cos(m.th[i])*off[i],p[1]-Math.sin(m.th[i])*off[i]]);
   const dl=X.map((a,i)=>{const b=X[(i+1)%N];return Math.hypot(b[0]-a[0],b[1]-a[1])});
   const th=X.map((_,i)=>{const a=X[(i-1+N)%N],b=X[(i+1)%N];return Math.atan2(b[0]-a[0],b[1]-a[1])});
   const k=gauss(th.map((_,i)=>Math.abs(wrap(th[(i+1)%N]-th[(i-1+N)%N])/(dl[i]+dl[(i-1+N)%N]))),1);
   const v=k.map(q=>Math.min(VM,Math.sqrt(AY/Math.max(q,1e-4))));
   const free=(i,s)=>Math.sqrt(Math.max(0,1-(s*s*k[i]/AY)**2)); // agarre que queda tras el que gasta la curva
-  for(let q=0;q<2*N;q++){const i=q%N,j=(i+1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*Math.min(AC,300/v[i])*free(i,v[i])*dl[i]))}
+  for(let q=0;q<2*N;q++){const i=q%N,j=(i+1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*Math.max(0,acc(v[i])*free(i,v[i])-air(v[i]))*dl[i]))}
   for(let q=2*N;q>0;q--){const i=q%N,j=(q-1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]**2+2*BR*free(i,v[i])*dl[j]))}
   let t=0;for(let i=0;i<N;i++)t+=2*dl[i]/(v[i]+v[(i+1)%N]);
-  return{off,X,dl,v,th,t};
+  // Zonas de frenada: tramos que pierden velocidad más deprisa que cortando gas
+  const br=v.map((a,i)=>(a*a-v[(i+1)%N]**2)/2/dl[i]>1+air(a)),z=[];let st=br.indexOf(false);
+  if(st>=0)for(let q=0,cur=null;q<=N;q++){const i=(st+q)%N;
+    if(br[i]&&q<N){if(!cur){const l=z[z.length-1];if(l&&(st+q-l.b)*m.ds<16)cur=z.pop();else cur={a:st+q}}cur.b=st+q+1}
+    else if(cur){z.push(cur);cur=null}}
+  const zones=z.map(o=>({s0:(o.a%N)*m.ds,len:(o.b-o.a)*m.ds,a:o.a,b:o.b,vin:v[o.a%N],vout:v[o.b%N]})).filter(o=>o.vin-o.vout>2.5);
+  return{off,X,dl,v,th,t,zones,k};
 }
-function raceLine(m,track){
+function raceLine(m,track,pace=1){
   const N=m.N,w=width(m,track),lim=w.map(x=>x/2-1); // 1 m de margen hasta el borde
   const nx=m.th.map(Math.cos),ny=m.th.map(a=>-Math.sin(a));let best=null;
   // Minimiza curvatura + mu·longitud; de paso grueso a fino. Se elige la mezcla más rápida
@@ -120,9 +131,9 @@ function raceLine(m,track){
       if(st>1){const b=a.slice();for(let q=0;q<n;q++){const i=id[q],j=q+1<n?id[q+1]:N,e=a[j%N];for(let z=i+1;z<j;z++)b[z]=a[i]+(e-a[i])*(z-i)/(j-i)}a=b}
     }
     a=gauss(a,1).map((o,i)=>Math.max(-lim[i],Math.min(lim[i],o)));
-    const r=lap(m,a);if(!best||r.t<best.t)best={...r,mu}
+    const r=lap(m,a,PACE[pace]);if(!best||r.t<best.t)best={...r,mu}
   }
-  best.w=w;best.est=!(track.w&&track.w[0]);return best;
+  best.w=w;best.pace=PACE[pace];best.est=!(track.w&&track.w[0]);return best;
 }
 class Tracker{
   constructor(track,rev,best){this.track=track;this.m=build(track,rev);this.best=best||null;this.last=null;this.laps=0;this.reset();this.vote=0}
@@ -175,5 +186,5 @@ class Sim{
     this.e=this.e.map(e=>e*.85+r()*.5); // error que deriva, como el GPS real
     const[la,lo]=toLL(m,p.x+this.e[0],p.y+this.e[1]);return{t,lat:la,lon:lo,speed:this.v,heading:p.th}}
 }
-window.E={raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
+window.E={PACE,BIKE,raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
 })();

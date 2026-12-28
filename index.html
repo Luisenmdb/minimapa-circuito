@@ -4,20 +4,21 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Minimapa">
 <meta name="theme-color" content="#0b0d10"><title>Minimapa de circuito</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=4"></head><body>
+<link rel="stylesheet" href="style.css?v=5"></head><body>
 <main id="home">
   <header><h1>Minimapa</h1><p id="msg">Elige circuito.</p></header>
   <div class="opts"><label><input type="checkbox" id="voice"> Avisos por voz</label><button id="near">Ordenar por cercanía</button></div>
+  <section class="pace"><h2>Simulación con BMW R 1300 RS</h2><div id="pace" class="dirs" role="group" aria-label="Ritmo de la simulación"></div><p id="pinfo"></p></section>
   <button id="hist" class="wide">Historial y datos</button>
   <ul id="list"></ul>
   <button id="rec" class="wide">Grabar un circuito nuevo</button>
-  <p class="note">Mapa orientativo: el GPS del móvil falla varios metros y no indica trazada ni frenada. La trazada azul de la simulación es un cálculo aproximado para una moto genérica: no tiene en cuenta desniveles, peraltes, baches ni el agarre real. En pista mandan las banderas y tus ojos. Pregunta al circuito si permite llevar el móvil en la moto.</p>
+  <p class="note">Mapa orientativo: el GPS del móvil falla varios metros y no indica trazada ni frenada. La trazada, las velocidades y las frenadas (en rojo) de la simulación son un cálculo aproximado, no una referencia para pista: no tienen en cuenta desniveles, peraltes, baches, neumáticos ni tu experiencia. En pista mandan las banderas y tus ojos. Pregunta al circuito si permite llevar el móvil en la moto.</p>
   <p class="note">Trazados © colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL).</p>
 </main>
 <section id="ride" hidden>
   <div id="turn"><svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="15" stroke-linejoin="round" stroke-linecap="round"/></svg>
     <div id="tinfo"><div id="tdist"></div><div id="tname"></div></div><div id="after"></div></div>
-  <div id="mapbox"><canvas id="map"></canvas><div id="warn" hidden></div><div id="simtag"></div><button id="exit">Mantén para salir</button></div>
+  <div id="mapbox"><canvas id="map"></canvas><div id="warn" hidden></div><div id="siminfo"><div id="brk" hidden></div><div id="simtag"></div></div><button id="exit">Mantén para salir</button></div>
   <div id="stats"><div><b id="spd">0</b><i>km/h</i></div><div><b id="lap">–</b><i>vuelta</i></div><div><b id="lst">–</b><i>última</i></div><div><b id="bst">–</b><i>mejor</i></div></div>
 </section>
 <section id="hview" class="page" hidden>
@@ -29,4 +30,4 @@
 </section>
 <section id="recv" hidden><h2>Grabando trazado</h2><p id="rinfo">Buscando GPS…</p><canvas id="rmap"></canvas>
   <p class="note">Da una vuelta completa a ritmo tranquilo. Al volver al punto de inicio se guarda sola.</p><button id="rstop" class="wide">Cancelar</button></section>
-<script src="tracks.js?v=5"></script><script src="engine.js?v=4"></script><script src="app.js?v=4"></script></body></html>
+<script src="tracks.js?v=5"></script><script src="engine.js?v=5"></script><script src="app.js?v=5"></script></body></html>
