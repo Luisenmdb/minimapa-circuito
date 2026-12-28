@@ -144,6 +144,18 @@ function raceLine(m,track,pace=1){
   }
   best.w=w;best.pace=PACE[pace];best.est=!(track.w&&track.w[0]);return best;
 }
+// Velocidad (m/s) en cada punto del circuito a partir de una vuelta grabada [[t ms,lat,lon,v m/s]…]. NaN donde faltó señal
+function profile(m,pts){
+  const out=new Array(m.N).fill(NaN);let p=null;
+  for(let i=0;i<pts.length;i++){const[t,la,lo,v]=pts[i],[x,y]=toXY(m,la,lo),dt=p?(t-p.t)/1000:0;let hd=null;
+    if(p){const dx=x-p.x,dy=y-p.y;if(Math.hypot(dx,dy)>6)hd=Math.atan2(dx,dy)}
+    const q=project(m,x,y,hd,p&&dt<5?mod(p.s+(p.v+v)/2*dt,m.L):null);if(q.dist>60)continue;
+    if(p){const d=cdiff(p.s,q.s,m.L);if(d<=0)continue;
+      if(dt<=3.2)for(let j=Math.ceil(p.s/m.ds);j*m.ds<=p.s+d;j++){const k=(j*m.ds-p.s)/d;out[j%m.N]=Math.sqrt(p.v*p.v+(v*v-p.v*p.v)*k)}}
+    p={t,x,y,s:q.s,v}}
+  return out}
+// Velocidad mínima en cada curva; null si faltó señal en ella
+const minis=(m,pr)=>m.corners.map(c=>{let v=1e9;for(let i=Math.round(c.s0/m.ds);i<=Math.round((c.s0+c.len)/m.ds);i++){const a=pr[i%m.N];if(isNaN(a))return null;v=Math.min(v,a)}return v});
 class Tracker{
   constructor(track,rev,best){this.track=track;this.m=build(track,rev);this.best=best||null;this.last=null;this.laps=0;this.reset();this.vote=0}
   reset(){this.on=false;this.fix=null;this.s=0;this.v=0;this.a=0;this.off=0;this.lapT=null;this.run=0;this.bad=0}
@@ -195,5 +207,5 @@ class Sim{
     this.e=this.e.map(e=>e*.85+r()*.5); // error que deriva, como el GPS real
     const[la,lo]=toLL(m,p.x+this.e[0],p.y+this.e[1]);return{t,lat:la,lon:lo,speed:this.v,heading:p.th}}
 }
-window.E={urge,PACE,BIKE,raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
+window.E={profile,minis,urge,PACE,BIKE,raceLine,lap,onLine,width,build,at,next,project,toXY,toLL,Tracker,Sim,mod,fwd,cdiff,wrap,rad,R};
 })();

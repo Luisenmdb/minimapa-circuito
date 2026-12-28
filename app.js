@@ -50,10 +50,11 @@ function clean(p){const c=p.coords,n=Date.now(),age=n-p.timestamp; // timestamp 
 // ---------- En pista ----------
 let dirSeen,dirT; // aviso breve del sentido
 let full=false,ses,lapV,lastOn; // tanda en curso, máxima de la vuelta y último momento en pista
+let tr,lastP; // recorrido de la vuelta en curso y último punto
 let tk,sim,watch,timer,raf,view,said,gpsErr,acc;
 function start(t,simulate){
   active=true;wake();$('home').hidden=true;$('ride').hidden=false;$('simtag').textContent='';view=null;said=null;gpsErr='';acc=0;
-  ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,revOf(t),simulate?null:get(bkey(t,revOf(t)),null));dirSeen=null;dirT=0;sim=A.sim=null;
+  tr=lastP=null;ses=null;lapV=0;lastOn=0;tk=A.tk=new E.Tracker(t,revOf(t),simulate?null:get(bkey(t,revOf(t)),null));dirSeen=null;dirT=0;sim=A.sim=null;
   if(simulate){// En los circuitos grabados solo hay tu recorrido, no la calzada: sin anchura ni trazada
     const ln=t.rec?null:E.raceLine(tk.m,t,pace());sim=A.sim=new E.Sim(t,revOf(t),ln?0:3,ln);sim.t=Date.now();let last=sim.t,nf=0;
     if(ln){const a=Math.round(Math.min(...ln.w)),b=Math.round(Math.max(...ln.w));$('simtag').textContent='Ancho '+(ln.est?'estimado ':'')+(a===b?a:a+'–'+b)+' m · ritmo '+ln.pace.name.toLowerCase()+' · orientativo'}
@@ -62,13 +63,24 @@ function start(t,simulate){
   cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
 // Cada GPS real pasa por aquí. La tanda se guarda vuelta a vuelta, por si la app se cierra de golpe
-A.onFix=f=>{const n=tk.laps,r=tk.m.rev;tk.update(f);
+// Recorrido de cada vuelta, en clave aparte: enteros [centésimas, lat, lon (1e-6°), v (0,1 km/h)…], en diferencias salvo v
+const enc=(P,t0)=>{const o=[];let a=[0,0,0];for(const p of P){const b=[Math.round((p[0]-t0)/10),Math.round(p[1]*1e6),Math.round(p[2]*1e6)];o.push(b[0]-a[0],b[1]-a[1],b[2]-a[2],Math.round(p[3]*36));a=b}return o};
+const dec=o=>{const P=[];let a=[0,0,0];for(let i=0;i<o.length;i+=4){a=[a[0]+o[i],a[1]+o[i+1],a[2]+o[i+2]];P.push([a[0]*10,a[1]/1e6,a[2]/1e6,o[i+3]/36])}return P};
+const gkey=(id,n)=>'gps:'+id+':'+n;
+function keep(k,g){ // el recorrido nunca debe quitar sitio a los tiempos: se guarda solo si aún sobra espacio
+  if(!save(k,g))return false;const r=save('hueco','x'.repeat(5e4));localStorage.removeItem('hueco');if(!r)localStorage.removeItem(k);return r}
+A.onFix=f=>{const n=tk.laps,r=tk.m.rev,lt=tk.lapT,pf=tk.fix;tk.update(f);let done=null;
+  if(tk.fix!==pf){const P=[f.t,f.lat,f.lon,tk.fix.v];
+    if(!tk.on||!tk.lapT)tr=null;
+    else if(tk.lapT!==lt){if(tr&&tk.laps>n)done=enc([...tr,P],lt);tr=[lastP,P]}
+    else if(tr&&tr.length<5000)tr.push(P);
+    lastP=P}
   if(tk.m.rev!==r){tk.best=get(bkey(tk.track,tk.m.rev),null);tk.last=null;lapV=0} // ha detectado el otro sentido
   if(!tk.on)return;
   if(ses&&f.t-lastOn>3e5)ses=null; // más de 5 min fuera de pista: tanda nueva
   lastOn=f.t;lapV=Math.max(lapV,tk.fix.v*3.6);
   if(tk.laps>n){if(!ses||ses.rev!==tk.m.rev){ses={id:'s'+Math.round(f.t-tk.last)+'-'+Math.random().toString(36).slice(2,7),start:Math.round(f.t-tk.last),track:tk.track.id,name:tk.track.name,rev:tk.m.rev,laps:[]};if(tk.track.both)ses.dir=tk.m.dir;hist.push(ses)}
-    ses.laps.push({t:Math.round(tk.last),v:Math.round(lapV)});lapV=0;if(!save('hist',hist))full=true;
+    ses.laps.push({t:Math.round(tk.last),v:Math.round(lapV)});lapV=0;if(!save('hist',hist))full=true;else if(done&&!keep(gkey(ses.id,ses.laps.length-1),done))full=true;
     if(tk.newBest){tk.newBest=false;set(bkey(tk.track,tk.m.rev),tk.best)}}
   else if(!tk.lapT)lapV=0};
 function stop(){active=false;clearInterval(timer);if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;cancelAnimationFrame(raf);if(lock)lock.release().catch(()=>{});lock=null;$('ride').hidden=true;$('home').hidden=false;list()}
@@ -202,10 +214,54 @@ function history(){
     u.textContent=s.name+(s.dir?' · '+s.dir:'');i.textContent=day(s.start,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' · '+s.laps.length+(s.laps.length===1?' vuelta':' vueltas')+' · mejor '+fmt(b)+' · máx. '+Math.max(...s.laps.map(l=>l.v))+' km/h';u.append(i);
     const row=(c,tag,cl)=>{const r=document.createElement('tr');if(cl)r.className=cl;for(const x of c){const e=document.createElement(tag);e.textContent=x;r.append(e)}t.append(r)};
     row(['Vuelta','Tiempo','Dif.','Máx. km/h'],'th');s.laps.forEach((l,n)=>row([n+1,fmt(l.t),l.t===b?'mejor':'+'+((l.t-b)/1000).toFixed(1),l.v],'td',l.t===b?'best':''));
-    d.append(u,t);el.append(d)}
+    d.append(u,t);
+    if(s.laps.some((l,n)=>localStorage.getItem(gkey(s.id,n)))){const e=document.createElement('button');e.className='wide';e.textContent='Ver mapa de velocidad';e.onclick=()=>speedMap(s);d.append(e)}
+    else{const e=document.createElement('p');e.className='note';e.textContent='Sin mapa de velocidad: no hay recorrido guardado de esta tanda.';d.append(e)}
+    el.append(d)}
 }
+// ---------- Mapa de velocidad ----------
+// De azul (lento) a rojo (rápido)
+const RAMP=[[38,120,255],[168,84,214],[255,52,44]];
+const ramp=x=>{const f=Math.max(0,Math.min(1,x))*(RAMP.length-1),i=Math.min(RAMP.length-2,Math.floor(f));return'rgb('+RAMP[i].map((v,j)=>Math.round(v+(RAMP[i+1][j]-v)*(f-i)))+')'};
+let hs,hdraw,hy;
+function speedMap(s){
+  hy=scrollY;const tk0=TRACKS.find(t=>t.id===s.track)||mine.find(t=>t.id===s.track),m=tk0&&E.build(tk0,!!s.rev),laps=[];
+  s.laps.forEach((l,n)=>{const g=get(gkey(s.id,n),null);if(g){const P=dec(g);laps.push({n,t:l.t,P,pr:m?E.profile(m,P):P.map(p=>p[3])})}});
+  if(!laps.length)return;
+  const best=laps.reduce((a,b)=>b.t<a.t?b:a),sel=$('hsel');sel.textContent='';
+  const med=m&&laps.length>2?{all:1,pr:best.pr.map((_,i)=>{const a=laps.map(l=>l.pr[i]).filter(v=>!isNaN(v)).sort((x,y)=>x-y),h=a.length>>1;return a.length?(a.length%2?a[h]:(a[h-1]+a[h])/2):NaN})}:null;
+  hs=[...laps,...(med?[med]:[])];
+  for(const l of hs){const o=document.createElement('option');o.textContent=l.all?'Lo habitual en '+laps.length+' vueltas':'Vuelta '+(l.n+1)+' · '+fmt(l.t)+(l===best?' · mejor':'');sel.append(o)}
+  sel.selectedIndex=hs.indexOf(best);
+  // Misma escala en todas las vueltas de la tanda, para poder compararlas
+  let lo=1e9,hi=0;for(const l of laps)for(const v of l.pr)if(!isNaN(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+  $('hname').textContent=s.name+(s.dir?' · '+s.dir:'');$('hlo').textContent=Math.round(lo*3.6)+' km/h';$('hhi').textContent=Math.round(hi*3.6)+' km/h';
+  $('hbar').style.background='linear-gradient(90deg,'+RAMP.map(c=>'rgb('+c+')')+')';
+  let pick=null,XY=[];
+  hdraw=()=>{const l=hs[sel.selectedIndex],[c,w,h]=fit($('hmap'));c.clearRect(0,0,w,h);
+    let P=m?m.P:l.P.map(p=>[(p[2]-l.P[0][2])*E.R*Math.cos(p[1]*E.rad),(p[1]-l.P[0][1])*E.R]);
+    const f=outline(c,P,26,26,w-52,h-52,'#39414c',11,!!m),n=P.length;XY=P.map(f);
+    c.lineWidth=8;c.lineCap='round';for(let i=0;i<(m?n:n-1);i++){const v=l.pr[i];if(isNaN(v))continue;c.strokeStyle=ramp((v-lo)/((hi-lo)||1));c.beginPath();c.moveTo(...XY[i]);c.lineTo(...XY[(i+1)%n]);c.stroke()}
+    c.textAlign='center';c.textBaseline='middle';c.font='700 13px system-ui';c.lineJoin='round';
+    const tag=(t,x,y)=>{const q=c.measureText(t).width/2+3;x=Math.max(q,Math.min(w-q,x));c.lineWidth=4;c.strokeStyle='#0b0d10';c.strokeText(t,x,y);c.fillStyle='#fff';c.fillText(t,x,y)};
+    if(m){const put=[];for(const q of m.corners){const i=Math.round(q.apex/m.ds)%n,a=m.th[i]; // si el número pisa a otro, prueba otro sitio
+        const at=[17,-17,27,-27].map(k=>[XY[i][0]-q.dir*Math.cos(a)*k,XY[i][1]-q.dir*Math.sin(a)*k]),z=at.find(p=>put.every(o=>Math.abs(o[0]-p[0])>22||Math.abs(o[1]-p[1])>14))||at[0];put.push(z);tag(q.n,...z)}
+      const a=m.th[0],x=Math.cos(a)*9,y=Math.sin(a)*9;c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.moveTo(XY[0][0]-x,XY[0][1]-y);c.lineTo(XY[0][0]+x,XY[0][1]+y);c.stroke()}
+    if(pick!=null&&pick<n){c.beginPath();c.arc(...XY[pick],8,0,7);c.fillStyle='#ffd21f';c.fill();c.lineWidth=3;c.strokeStyle='#0b0d10';c.stroke();
+      const v=l.pr[pick],q=m&&m.corners.find(q=>E.mod(pick*m.ds-q.s0,m.L)<=q.len);$('hpick').textContent=(isNaN(v)?'Sin señal':Math.round(v*3.6)+' km/h')+(q?' · curva '+q.n:'')}
+    else $('hpick').textContent='Toca el trazado para ver la velocidad en ese punto.';
+    const t=$('htab');t.textContent='';if(!m)return;
+    const row=(c,g)=>{const r=document.createElement('tr');for(const x of c){const e=document.createElement(g);e.textContent=x;r.append(e)}t.append(r)},a=E.minis(m,l.pr),b=l===best?null:E.minis(m,best.pr),K=v=>v==null?'–':String(Math.round(v*3.6));
+    row(['Curva',l.all?'Habitual':'Mín. km/h',...(b?['Mejor vuelta','Dif.']:[])],'th');
+    m.corners.forEach((q,i)=>{const d=b&&a[i]!=null&&b[i]!=null?Math.round(a[i]*3.6)-Math.round(b[i]*3.6):null;row([q.n+(q.dir>0?' · dcha.':' · izda.'),K(a[i]),...(b?[K(b[i]),d==null?'–':d>0?'+'+d:d<0?'−'+-d:'0']:[])],'td')})};
+  sel.onchange=()=>hdraw();
+  $('hmap').onpointerdown=$('hmap').onpointermove=e=>{if(e.type==='pointermove'&&!e.buttons&&e.pointerType!=='mouse')return;const r=$('hmap').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let d=60*60,k=null;XY.forEach((q,i)=>{const z=(q[0]-x)**2+(q[1]-y)**2;if(z<d){d=z;k=i}});if(k!==pick){pick=k;hdraw()}};
+  $('hview').hidden=true;$('heatv').hidden=false;scrollTo(0,0);hdraw()}
+$('heatb').onclick=()=>{$('heatv').hidden=true;$('hview').hidden=false;scrollTo(0,hy)};
+addEventListener('resize',()=>{if(!$('heatv').hidden)hdraw()});
 const bests=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('best:')){const v=get(k,null);if(v>0)o[k.slice(5)]=v}}return o};
-A.dump=()=>({app:'minimapa',version:1,exported:new Date().toISOString(),sessions:hist,best:bests(),tracks:mine});
+const traces=()=>{const o={};for(const s of hist)s.laps.forEach((l,n)=>{const g=get(gkey(s.id,n),null);if(g)o[s.id+':'+n]=g});return o};
+A.dump=()=>({app:'minimapa',version:1,exported:new Date().toISOString(),sessions:hist,best:bests(),tracks:mine,gps:traces()});
 const ok=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b,okId=v=>typeof v==='string'&&/^[\w-]{1,40}$/.test(v),okName=v=>typeof v==='string'&&v.length>0&&v.length<=80;
 // Comprueba todo el archivo antes de tocar nada; si algo no cuadra, lanza un error
 A.merge=d=>{
@@ -216,13 +272,16 @@ A.merge=d=>{
   const S=d.sessions.map(s=>{if(!s||!okId(s.id)||!okId(s.track)||!okName(s.name)||!ok(s.start,0,4e12)||!Array.isArray(s.laps)||!s.laps.length||!s.laps.every(l=>l&&ok(l.t,1,36e5)&&ok(l.v,0,500))||![undefined,true,false].includes(s.rev)||![undefined,'horario','antihorario'].includes(s.dir))bad();return{id:s.id,start:s.start,track:s.track,name:s.name,...(s.rev===undefined?{}:{rev:s.rev}),...(s.dir?{dir:s.dir}:{}),laps:s.laps.map(l=>({t:l.t,v:l.v}))}});
   const T=d.tracks.map(t=>{if(!t||!okId(t.id)||!okName(t.name)||!Array.isArray(t.pts)||t.pts.length<8||t.pts.length>2e4||!t.pts.every(p=>Array.isArray(p)&&ok(p[0],-90,90)&&ok(p[1],-180,180)))bad();return{id:t.id,name:t.name,place:'Grabado por ti',rec:1,pts:t.pts.map(p=>[p[0],p[1]])}});
   const B=Object.entries(d.best);if(!B.every(([k,v])=>okId(k)&&ok(v,1,36e5)))bad();
+  // Recorridos (los archivos antiguos no los llevan)
+  const G=Object.entries(d.gps||{});if(!G.every(([k,g])=>/^[\w-]{1,40}:\d{1,4}$/.test(k)&&Array.isArray(g)&&g.length>=8&&g.length<=20020&&g.length%4===0&&g.every(Number.isInteger)&&dec(g).every(p=>ok(p[0],-1e6,37e5)&&ok(p[1],-90,90)&&ok(p[2],-180,180)&&ok(p[3],0,140))))bad();
   const h=new Map(hist.map(s=>[s.id,s]));let ns=0,nt=0;
   for(const s of S){const o=h.get(s.id);if(!o)ns++;if(!o||s.laps.length>o.laps.length)h.set(s.id,s)}
   const m=new Map(mine.map(t=>[t.id,t]));for(const t of T)if(!m.has(t.id)){m.set(t.id,t);nt++}
-  const H=[...h.values()],M=[...m.values()],old=[hist,mine];
-  if(!save('hist',H)||!save('mine',M)){save('hist',old[0]);save('mine',old[1]);throw Error('No cabe en la memoria. No se ha cambiado nada.')}
+  const H=[...h.values()],M=[...m.values()],old=[hist,mine],put=[];let fits=true;
+  for(const[k,g]of G){const[id,n]=k.split(':'),s=h.get(id),K=gkey(id,n);if(!s||+n>=s.laps.length||localStorage.getItem(K))continue;if(!save(K,g)){fits=false;break}put.push(K)}
+  if(!fits||!save('hist',H)||!save('mine',M)){put.forEach(k=>localStorage.removeItem(k));save('hist',old[0]);save('mine',old[1]);throw Error('No cabe en la memoria. No se ha cambiado nada.')}
   hist=H;mine=M;for(const[k,v]of B){const c=get('best:'+k,null);if(!c||v<c)set('best:'+k,v)}
-  return{ns,nt}};
+  return{ns,nt,ng:put.length}};
 const hm=t=>$('hmsg').textContent=t;
 $('hist').onclick=()=>{hm('');history();$('home').hidden=true;$('hview').hidden=false;scrollTo(0,0)};
 $('hback').onclick=()=>{$('hview').hidden=true;$('home').hidden=false;list()};
@@ -235,7 +294,7 @@ $('exp').onclick=async()=>{
 $('imp').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{if(f.size>2e7)throw Error('El archivo es demasiado grande.');let d;try{d=JSON.parse(await f.text())}catch{throw Error('Ese archivo no se puede leer.')}
-    const r=A.merge(d);history();hm(r.ns||r.nt?'Importado: '+r.ns+(r.ns===1?' tanda nueva':' tandas nuevas')+(r.nt?' y '+r.nt+(r.nt===1?' circuito':' circuitos'):'')+'.':'Ya lo tenías todo: no había tandas nuevas.')}catch(x){hm(x.message)}};
+    const r=A.merge(d);history();hm(!r.ns&&!r.nt&&r.ng?'Importado: el recorrido de '+r.ng+(r.ng===1?' vuelta.':' vueltas.'):r.ns||r.nt?'Importado: '+r.ns+(r.ns===1?' tanda nueva':' tandas nuevas')+(r.nt?' y '+r.nt+(r.nt===1?' circuito':' circuitos'):'')+'.':'Ya lo tenías todo: no había tandas nuevas.')}catch(x){hm(x.message)}};
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 A.start=start;A.stop=stop;list();
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');

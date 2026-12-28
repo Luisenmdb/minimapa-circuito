@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Minimapa">
 <meta name="theme-color" content="#0b0d10"><title>Minimapa de circuito</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=5"></head><body>
+<link rel="stylesheet" href="style.css?v=6"></head><body>
 <main id="home">
   <header><h1>Minimapa</h1><p id="msg">Elige circuito.</p></header>
   <div class="opts"><label><input type="checkbox" id="voice"> Avisos por voz</label><button id="near">Ordenar por cercanía</button></div>
@@ -25,9 +25,19 @@
   <header><button id="hback">Volver</button><h1>Historial</h1><p id="hmsg" role="status"></p></header>
   <div class="two"><button id="exp" class="go">Descargar datos</button><button id="imp">Importar datos</button></div>
   <input type="file" id="file" accept=".json,application/json" hidden>
-  <p class="note">El archivo lleva tus tandas, mejores vueltas y circuitos grabados. Importar suma lo que falte: no borra nada ni repite tandas.</p>
+  <p class="note">El archivo lleva tus tandas, mejores vueltas, circuitos grabados y por dónde y cuándo has rodado; tenlo en cuenta si lo compartes. Importar suma lo que falte: no borra nada ni repite tandas.</p>
   <div id="sess"></div>
+</section>
+<section id="heatv" class="page" hidden>
+  <header><button id="heatb">Volver</button><h1>Mapa de velocidad</h1><p id="hname"></p></header>
+  <label class="hsel">Vuelta <select id="hsel"></select></label>
+  <canvas id="hmap" role="img" aria-label="Trazado coloreado según la velocidad; los datos por curva están en la tabla"></canvas>
+  <div class="hleg"><span id="hlo"></span><i id="hbar"></i><span id="hhi"></span></div>
+  <p id="hpick" role="status"></p>
+  <h2>Velocidad mínima por curva</h2>
+  <table id="htab"></table>
+  <p class="note">Aproximado: el GPS del móvil da una lectura por segundo, así que la mínima real puede ser algo más baja. En gris, tramos sin señal.</p>
 </section>
 <section id="recv" hidden><h2>Grabando trazado</h2><p id="rinfo">Buscando GPS…</p><canvas id="rmap"></canvas>
   <p class="note">Da una vuelta completa a ritmo tranquilo. Al volver al punto de inicio se guarda sola.</p><button id="rstop" class="wide">Cancelar</button></section>
-<script src="tracks.js?v=5"></script><script src="engine.js?v=6"></script><script src="app.js?v=6"></script></body></html>
+<script src="tracks.js?v=5"></script><script src="engine.js?v=7"></script><script src="app.js?v=7"></script></body></html>
