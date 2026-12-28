@@ -220,8 +220,8 @@ function history(){
     el.append(d)}
 }
 // ---------- Mapa de velocidad ----------
-// De azul (lento) a rojo (rápido)
-const RAMP=[[38,120,255],[168,84,214],[255,52,44]];
+// De lento a rápido: azul, verde, amarillo, naranja y rojo
+const RAMP=[[38,120,255],[40,200,100],[255,221,45],[255,140,26],[240,40,36]];
 const ramp=x=>{const f=Math.max(0,Math.min(1,x))*(RAMP.length-1),i=Math.min(RAMP.length-2,Math.floor(f));return'rgb('+RAMP[i].map((v,j)=>Math.round(v+(RAMP[i+1][j]-v)*(f-i)))+')'};
 let hs,hdraw,hy;
 function speedMap(s){
